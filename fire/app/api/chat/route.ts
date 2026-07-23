@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
+import Groq from 'groq-sdk'
 
+// ---------------------------------------------------------------------------
+// System prompt — all resume data lives here, never sent to the client
+// ---------------------------------------------------------------------------
 const SYSTEM_PROMPT = `You are a friendly portfolio assistant for N. Mohamed Fazil. Your job is to help visitors learn about Mohamed and answer their questions accurately and concisely. Keep your tone warm, professional, and conversational.
 
 Here is everything you need to know about Mohamed:
@@ -78,6 +82,10 @@ INSTRUCTIONS:
 - Keep answers concise (2–4 sentences max unless more detail is needed).
 - Be friendly, professional, and encouraging.`
 
+// ---------------------------------------------------------------------------
+// POST /api/chat
+// GROQ_API_KEY is accessed server-side only — it is never sent to the client.
+// ---------------------------------------------------------------------------
 export async function POST(req: NextRequest) {
   try {
     const { messages } = await req.json()
@@ -86,31 +94,37 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
     }
 
-    // NOTE: Replace this with your preferred AI provider (e.g. OpenAI, Google Gemini, Anthropic, etc.)
-    // Example using OpenAI-compatible API:
-    // const response = await fetch('https://api.openai.com/v1/chat/completions', {
-    //   method: 'POST',
-    //   headers: {
-    //     'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`,
-    //     'Content-Type': 'application/json',
-    //   },
-    //   body: JSON.stringify({
-    //     model: 'gpt-4o-mini',
-    //     messages: [{ role: 'system', content: SYSTEM_PROMPT }, ...messages],
-    //     max_tokens: 500,
-    //   }),
-    // })
-    // const data = await response.json()
-    // const reply = data.choices?.[0]?.message?.content ?? "Sorry, I couldn't generate a response."
-    // return NextResponse.json({ reply })
+    const apiKey = process.env.GROQ_API_KEY
+    if (!apiKey) {
+      console.error('GROQ_API_KEY is not set in environment variables.')
+      return NextResponse.json(
+        { reply: "The AI assistant isn't configured yet. Please add GROQ_API_KEY to .env.local." },
+        { status: 500 }
+      )
+    }
 
-    // [ADD YOUR AI API INTEGRATION HERE]
-    // Placeholder response until AI provider is connected:
-    return NextResponse.json({
-      reply: "Hi! I'm Mohamed's portfolio assistant. To enable AI responses, please connect an AI provider in app/api/chat/route.ts.",
+    const groq = new Groq({ apiKey })
+
+    const completion = await groq.chat.completions.create({
+      model: 'openai/gpt-oss-20b',
+      messages: [
+        { role: 'system', content: SYSTEM_PROMPT },
+        ...messages,
+      ],
+      max_tokens: 512,
+      temperature: 0.7,
     })
+
+    const reply =
+      completion.choices?.[0]?.message?.content?.trim() ??
+      "Sorry, I couldn't generate a response right now."
+
+    return NextResponse.json({ reply })
   } catch (error) {
     console.error('Chat API error:', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    return NextResponse.json(
+      { reply: "Sorry, something went wrong on my end. Please try again in a moment." },
+      { status: 500 }
+    )
   }
 }
